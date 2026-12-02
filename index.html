@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>KAS KEUANGAN — Pemasukan &amp; Pengeluaran Mingguan</title>
-<meta name="description" content="Rekapan transaksi pemasukan dan pengeluaran mingguan. Publik bisa memantau, admin bisa mengelola. Data tersinkron via Firebase.">
+<meta name="description" content="Rekapan transaksi pemasukan dan pengeluaran mingguan. Publik bisa memantau, admin bisa mengelola. Data tersinkron via Supabase.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%92%B0%3C/text%3E%3C/svg%3E">
 <style>
 :root{
@@ -238,7 +238,7 @@ footer{color:var(--muted);font-size:12px;line-height:1.6;margin-top:28px;border-
 
   <footer id="syncFooter">
     <b>Catatan penting:</b> Data aplikasi ini tersimpan di perangkat ini saja (localStorage browser),
-    belum ada sinkronisasi server karena konfigurasi Firebase belum diisi. Artinya, entri yang ditambahkan admin di satu perangkat
+    belum ada sinkronisasi server karena konfigurasi Supabase belum diisi. Artinya, entri yang ditambahkan admin di satu perangkat
     <b>tidak otomatis terlihat</b> di perangkat lain.
     <br>KAS KEUANGAN • monzie.is-a.dev • Data contoh ditandai dan bisa dihapus admin di Pengaturan.
     <br>Proyek open-source oleh <a href="https://github.com/dmonziee" target="_blank" rel="noopener">@dmonziee</a> — kode sumber: <a href="https://github.com/dmonziee/monzie-keuangan" target="_blank" rel="noopener">github.com/dmonziee/monzie-keuangan</a>.
@@ -266,7 +266,7 @@ footer{color:var(--muted);font-size:12px;line-height:1.6;margin-top:28px;border-
       <div class="err" id="loginErr"></div>
       <button class="btn primary" onclick="doLogin()">MASUK</button>
       <button class="login-public" onclick="closeLogin()">Lihat ringkasan publik →</button>
-      <button class="login-public" onclick="useLocalFallback()">Firebase bermasalah? Lanjutkan mode lokal →</button>
+      <button class="login-public" onclick="useLocalFallback()">Supabase bermasalah? Lanjutkan mode lokal →</button>
       <p class="login-note">Publik tidak perlu login — ringkasan kas bisa dipantau siapa saja, hanya admin yang bisa tambah, edit, dan hapus.</p>
     </div>
     <div class="login-foot">
@@ -314,7 +314,7 @@ footer{color:var(--muted);font-size:12px;line-height:1.6;margin-top:28px;border-
     <div class="err" id="settingsErr"></div>
     <hr style="border-color:var(--border)">
     <div class="settings-list">
-      <button class="btn" id="uploadBtn" onclick="uploadLocalToFirebase()">☁️ Upload data lokal ke Firebase</button>
+      <button class="btn" id="uploadBtn" onclick="uploadLocalToSupabase()">☁️ Upload data lokal ke Supabase</button>
       <button class="btn" onclick="exportJSON()">⬇️ Export JSON (backup)</button>
       <button class="btn" onclick="exportCSV()">⬇️ Export CSV (buka di Excel/Sheets)</button>
       <button class="btn" onclick="document.getElementById('importFile').click()">⬆️ Import JSON</button>
@@ -343,68 +343,73 @@ footer{color:var(--muted);font-size:12px;line-height:1.6;margin-top:28px;border-
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<!-- Firebase SDK (compat, pinned 10.12.2). Jika CDN gagal dimuat, aplikasi tetap jalan di Mode Lokal. -->
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<!-- Supabase JS v2 (UMD, global `supabase`). Jika CDN gagal dimuat, aplikasi tetap jalan di Mode Lokal. -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 "use strict";
 /* ============================================================
-   FIREBASE CONFIG — TEMPEL CONFIG ASLI DI SINI
-   Cara isi (lihat V2-README.md):
-     FIREBASE_API_KEY=... FIREBASE_AUTH_DOMAIN=... FIREBASE_PROJECT_ID=... \
-     FIREBASE_STORAGE_BUCKET=... FIREBASE_MESSAGING_SENDER_ID=... FIREBASE_APP_ID=... \
-     ./inject-firebase-config.sh
-   atau edit manual 6 nilai di bawah ini.
-   Selama apiKey / projectId masih kosong, aplikasi jalan di MODE LOKAL
+   SUPABASE CONFIG — TEMPEL CONFIG ASLI DI SINI
+   Cara isi:
+     1. Buat proyek di Supabase Dashboard (supabase.com/dashboard),
+        lalu buat tabel "transactions" (skema di bawah).
+     2. Buka Project Settings → API, salin "Project URL" dan
+        "anon public" key ke dua nilai di bawah ini.
+     3. Buat user admin (kingmusang578@gmail.com) di
+        Authentication → Users (password dibuat di sana).
+   Selama url / anonKey masih kosong, aplikasi jalan di MODE LOKAL
    (localStorage, perilaku v1) dan menampilkan banner "Mode lokal".
-   JANGAN menebak config — config asli hanya dari Firebase Console.
+   JANGAN menebak config — config asli hanya dari Supabase Dashboard.
+   Skema tabel "transactions" (dibuat di dashboard, bukan di file ini):
+     id text PRIMARY KEY (id dibuat klien, UUID)
+     date text "YYYY-MM-DD", type text 'in'/'out', category text,
+     amount integer (Rp), note text, demo boolean,
+     created_at timestamptz, updated_at timestamptz
+   RLS aktif dengan policy: SELECT untuk anon + authenticated,
+   INSERT/UPDATE/DELETE hanya authenticated.
    ============================================================ */
-const FIREBASE_CONFIG = {
-  apiKey: "AIzaSyBl6lQSwgLCbgMTza-21_Aj5PhN6DVYLIE",
-  authDomain: "rekapan-monzie.firebaseapp.com",
-  projectId: "rekapan-monzie",
-  storageBucket: "rekapan-monzie.firebasestorage.app",
-  messagingSenderId: "604881303900",
-  appId: "1:604881303900:web:71ca49fb9283a8a0786999"
+const SUPABASE_CONFIG = {
+  url: "https://lntaqdufxsifsivimjzn.supabase.co",
+  anonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxudGFxZHVmeHNpZnNpdmltanpuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyMjM3MDIsImV4cCI6MjExMTc5OTcwMn0.MENsX8pkvP2XP9ZAuuRshD-HvoxbahS4Tk2NdRpmgkQ"
 };
-/* Nama project Firebase yang diharapkan (untuk pengecekan manual): rekapan-monzie */
+
+/* Satu-satunya email yang boleh membuat akun admin lewat aplikasi.
+   Pendaftaran mandiri ini aman karena konfirmasi email Supabase AKTIF:
+   akun baru tidak bisa login sebelum pemilik inbox mengklik link konfirmasi. */
+const ADMIN_EMAIL="kingmusang578@gmail.com";
 
 const LS_KEY="monzie-keuangan-v1";
 const CATS={in:["Gaji","Jualan","Hadiah","Lainnya"],out:["Makan","Transport","Belanja","Tagihan","Hiburan","Lainnya"]};
 const DAY_NAMES=["Senin","Selasa","Rabu","Kamis","Jumat","Sabtu","Minggu"];
 const MONTHS=["Jan","Feb","Mar","Apr","Mei","Jun","Jul","Agu","Sep","Okt","Nov","Des"];
 
-/* ---------- Firebase state ---------- */
-let fbApp=null, db=null, auth=null, fbUser=null;
-let MODE="local";            /* "local" | "firebase" */
-let fbConnected=false;       /* true setelah snapshot pertama berhasil */
-let preSyncLocal=null;       /* salinan data lokal sebelum listener Firestore menimpa txs */
-/* DARURAT SEMENTARA (26 Nov 2026): proyek Firebase rekapan-monzie di-suspend
-   Google, jadi login gagal & Firestore tak terjangkau. localFallback=true
-   artinya "Firebase terkonfigurasi tapi terbukti tidak bisa dipakai" —
-   aplikasi tetap bisa dipakai penuh di perangkat ini (data localStorage)
-   tanpa login, sampai proyek Firebase baru aktif. HAPUS fallback ini
-   setelah migrasi ke proyek baru selesai (saat itu listener sukses lagi
-   dan mode Firebase normal kembali). Catatan: data lokal TIDAK dibagikan
-   ke perangkat lain selama fallback — upload tersedia via Pengaturan
-   begitu Firebase baru aktif. */
+/* ---------- Supabase state ---------- */
+let sb=null, sbUser=null;
+let MODE="local";            /* "local" | "supabase" */
+let sbConnected=false;       /* true setelah baca pertama dari Supabase berhasil */
+let preSyncLocal=null;       /* salinan data lokal sebelum realtime Supabase menimpa txs */
+/* localFallback=true artinya "Supabase terkonfigurasi tapi terbukti tidak
+   bisa dipakai" — aplikasi tetap bisa dipakai penuh di perangkat ini
+   (data localStorage) tanpa login, sampai Supabase bisa dijangkau lagi.
+   Catatan: data lokal TIDAK dibagikan ke perangkat lain selama fallback —
+   upload tersedia via Pengaturan begitu Supabase aktif. */
 let localFallback=false;
-function fbUsable(){ return MODE==="firebase" && !localFallback; }
+function sbUsable(){ return MODE==="supabase" && !localFallback; }
 
-function firebaseConfigured(){return !!(FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId);}
+function supabaseConfigured(){return !!(SUPABASE_CONFIG.url && SUPABASE_CONFIG.anonKey);}
 
-function friendlyFbError(e){
+function friendlySbError(e){
+  const m=(((e&&e.message)||"")+" "+((e&&e.code)||"")).toLowerCase();
   const c=(e&&e.code)||"";
-  if(c==="auth/wrong-password"||c==="auth/invalid-credential") return "Email atau password salah.";
-  if(c==="auth/user-not-found") return "Email admin belum terdaftar di Firebase (Authentication).";
-  if(c==="auth/invalid-email") return "Format email tidak valid.";
-  if(c==="auth/too-many-requests") return "Terlalu banyak percobaan — coba lagi nanti.";
-  if(c==="auth/network-request-failed") return "Tidak ada koneksi internet.";
-  if(((e&&e.message)||"").indexOf("suspended")>=0) return "Proyek Firebase sedang di-suspend Google — aplikasi jalan mode lokal.";
-  if(c==="auth/requires-recent-login") return "Sesi login sudah lama — logout lalu login lagi, baru ganti password.";
-  if(c==="permission-denied") return "Akses ditolak oleh aturan Firestore (hanya admin yang bisa menulis).";
-  if(c==="unavailable") return "Firebase tidak bisa dijangkau (offline / diblokir jaringan).";
+  if(m.indexOf("invalid login credentials")>=0) return "Email atau password salah.";
+  if(m.indexOf("email not confirmed")>=0) return "Email admin belum dikonfirmasi — cek inbox admin.";
+  if(m.indexOf("user not found")>=0) return "Email admin belum terdaftar di Supabase (Authentication).";
+  if(m.indexOf("invalid email")>=0) return "Format email tidak valid.";
+  if(m.indexOf("too many requests")>=0||m.indexOf("rate limit")>=0) return "Terlalu banyak percobaan — coba lagi nanti.";
+  if(m.indexOf("failed to fetch")>=0||m.indexOf("network")>=0) return "Tidak ada koneksi internet.";
+  if(m.indexOf("jwt expired")>=0||m.indexOf("session expired")>=0) return "Sesi login sudah berakhir — logout lalu login lagi.";
+  if(m.indexOf("password")>=0&&m.indexOf("6 characters")>=0) return "Password baru minimal 6 karakter.";
+  if(m.indexOf("paused")>=0) return "Proyek Supabase sedang dijeda (pause) — aktifkan lagi di dashboard Supabase.";
+  if(c==="42501"||m.indexOf("row-level security")>=0||m.indexOf("permission denied")>=0) return "Akses ditolak oleh aturan Supabase (RLS) — hanya admin yang bisa menulis.";
   return (e&&e.message)||"Terjadi kesalahan.";
 }
 
@@ -438,104 +443,138 @@ function closeConfirm(result){
   if(confirmResolve){const r=confirmResolve;confirmResolve=null;r(!!result);}
 }
 
-function initFirebase(){
-  if(!firebaseConfigured() || typeof firebase==="undefined"){
+function initSupabase(){
+  if(!supabaseConfigured() || typeof supabase==="undefined"){
     MODE="local";
-    if(!firebaseConfigured()) console.info("[KAS KEUANGAN] Firebase config kosong — Mode Lokal.");
-    else console.warn("[KAS KEUANGAN] Firebase SDK gagal dimuat dari CDN — Mode Lokal.");
+    if(!supabaseConfigured()) console.info("[KAS KEUANGAN] Supabase config kosong — Mode Lokal.");
+    else console.warn("[KAS KEUANGAN] Supabase SDK gagal dimuat dari CDN — Mode Lokal.");
     return;
   }
   try{
-    fbApp=firebase.initializeApp(FIREBASE_CONFIG);
-    db=firebase.firestore();
-    auth=firebase.auth();
-    MODE="firebase";
-    auth.onAuthStateChanged(function(u){ fbUser=u; updateRoleUI(); render(); });
+    sb=supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+    MODE="supabase";
+    sb.auth.onAuthStateChange(function(_event, session){ sbUser=session?session.user:null; updateRoleUI(); render(); });
     startListener();
   }catch(e){
-    console.warn("[KAS KEUANGAN] Gagal inisialisasi Firebase, fallback Mode Lokal:", e);
-    MODE="local"; db=null; auth=null;
+    console.warn("[KAS KEUANGAN] Gagal inisialisasi Supabase, fallback Mode Lokal:", e);
+    MODE="local"; sb=null;
   }
+}
+
+/* Baca awal + realtime Supabase: setiap perubahan di tabel "transactions"
+   (insert/update/delete) memuat ulang semua baris. Realtime di sini hanya
+   pemicu refresh — baca/tulis utama lewat REST (sb.from(...)); kalau
+   channel realtime error, data tetap bisa dibaca/ditulis lewat REST,
+   jadi error channel hanya dicatat, tidak memicu mode lokal darurat. */
+async function loadTransactions(){
+  const res=await sb.from("transactions").select("*").order("date",{ascending:true});
+  if(res.error) throw res.error;
+  if(localFallback){
+    /* Supabase sempat gagal: jangan timpa data lokal (bisa berisi editan
+       mode darurat) dengan data server. */
+    sbConnected=true;
+    updateSyncBanner();
+    render();
+    return;
+  }
+  const rows=(res.data||[]).map(rowToTx);
+  if(rows.length===0 && preSyncLocal && preSyncLocal.length>0){
+    /* Cloud masih kosong tapi perangkat ini menyimpan data lokal:
+       JANGAN timpa localStorage dengan data kosong — data lokal
+       tetap tampil sampai di-upload lewat tombol "Upload data lokal
+       ke Supabase". Tanpa penjaga ini, sync pertama ke cloud yang
+       masih kosong akan menghapus data lokal dari HP. */
+    sbConnected=true;
+    updateSyncBanner();
+    render();
+    return;
+  }
+  txs=rows;
+  saveTxAll(txs); /* cache terakhir untuk mode offline */
+  sbConnected=true;
+  updateSyncBanner();
+  render();
 }
 
 function startListener(){
+  loadTransactions().catch(function(err){
+    console.warn("[KAS KEUANGAN] Gagal memuat data Supabase:", err);
+    sbConnected=false;
+    localFallback=true; /* Supabase tak terjangkau: alihkan ke mode lokal darurat */
+    updateSyncBanner();
+    render();
+  });
   try{
-    db.collection("transactions").orderBy("date").onSnapshot(function(snap){
-      if(localFallback){
-        /* Firebase sempat gagal: jangan timpa data lokal (bisa berisi editan
-           mode darurat) dengan snapshot server. */
-        fbConnected=true;
-        updateSyncBanner();
-        render();
-        return;
-      }
-      txs=snap.docs.map(docToTx);
-      saveTxAll(txs); /* cache terakhir untuk mode offline */
-      fbConnected=true;
-      updateSyncBanner();
-      render();
-    }, function(err){
-      console.warn("[KAS KEUANGAN] Firestore listener error:", err);
-      fbConnected=false;
-      localFallback=true; /* Firebase tak terjangkau/disuspend: alihkan ke mode lokal darurat */
-      updateSyncBanner();
-      render();
-    });
+    sb.channel("transactions-changes")
+      .on("postgres_changes",{event:"*",schema:"public",table:"transactions"},function(){
+        loadTransactions().catch(function(err){
+          console.warn("[KAS KEUANGAN] Gagal memuat ulang data Supabase:", err);
+        });
+      })
+      .subscribe(function(status){
+        if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"){
+          console.warn("[KAS KEUANGAN] Supabase realtime bermasalah:", status);
+        }
+      });
   }catch(e){
-    console.warn("[KAS KEUANGAN] Gagal memasang listener Firestore:", e);
-    fbConnected=false;
+    console.warn("[KAS KEUANGAN] Gagal memasang listener Supabase:", e);
+    sbConnected=false;
   }
 }
 
-/* ---------- Pemetaan Firestore <-> aplikasi ----------
-   Firestore (collection "transactions", 1 dokumen per transaksi):
-     date: string "YYYY-MM-DD"
-     type: "pemasukan" | "pengeluaran"
-     category: string, amount: number (Rp), note: string
-     demo: boolean, createdAt/updatedAt: server timestamp
+/* ---------- Pemetaan Supabase <-> aplikasi ----------
+   Supabase (tabel "transactions", 1 baris per transaksi):
+     id: text PRIMARY KEY (UUID, dibuat klien — sama seperti ID di backend lama)
+     date: text "YYYY-MM-DD"
+     type: "in" | "out" (langsung; "pemasukan"/"pengeluaran" lama tetap dipetakan)
+     category: text, amount: integer (Rp), note: text
+     demo: boolean, created_at/updated_at: timestamptz (diisi klien, ISO string)
    Di aplikasi, type dipakai sebagai "in" | "out" (sama seperti v1). */
-function docToTx(doc){
-  const d=doc.data()||{};
+function rowToTx(row){
+  const d=row||{};
   let created=Date.now();
-  if(d.createdAt && typeof d.createdAt.toMillis==="function") created=d.createdAt.toMillis();
-  else if(typeof d.createdAt==="number") created=d.createdAt;
+  if(d.created_at){
+    if(typeof d.created_at==="number") created=d.created_at;
+    else { const ms=Date.parse(d.created_at); if(!isNaN(ms)) created=ms; }
+  }
   const type=d.type==="pemasukan"?"in":d.type==="pengeluaran"?"out":(d.type==="in"?"in":d.type==="out"?"out":"out");
-  return {id:doc.id, date:d.date||"", type:type, category:d.category||"Lainnya",
+  return {id:d.id||"", date:d.date||"", type:type, category:d.category||"Lainnya",
     amount:Number(d.amount)||0, note:d.note||"", demo:!!d.demo, createdAt:created};
 }
-function toFirestore(t){
-  return {date:t.date, type:t.type==="in"?"pemasukan":"pengeluaran", category:t.category,
+function toRow(t){
+  const now=new Date().toISOString();
+  return {id:t.id, date:t.date, type:t.type, category:t.category,
     amount:t.amount, note:t.note||"", demo:!!t.demo,
-    createdAt:firebase.firestore.FieldValue.serverTimestamp(),
-    updatedAt:firebase.firestore.FieldValue.serverTimestamp()};
+    created_at:t.createdAt?new Date(t.createdAt).toISOString():now,
+    updated_at:now};
 }
 
 function updateSyncBanner(){
   const b=document.getElementById("syncBanner");
   const f=document.getElementById("syncFooter");
-  if(MODE==="firebase"){
+  if(MODE==="supabase"){
     if(localFallback){
-      b.textContent="⚠️ Firebase tidak aktif (proyek di-suspend Google) — Mode lokal darurat: tambah/edit/hapus tetap bisa dipakai, data hanya tersimpan di perangkat ini. Setelah proyek Firebase baru aktif, upload lewat Pengaturan.";
+      b.textContent="⚠️ Supabase tidak aktif — Mode lokal darurat: tambah/edit/hapus tetap bisa dipakai, data hanya tersimpan di perangkat ini. Setelah Supabase aktif, upload lewat Pengaturan.";
     }else if(!navigator.onLine){
       b.textContent="📴 Offline — menampilkan data terakhir dari perangkat ini. Menulis data butuh koneksi internet.";
-    }else if(!fbConnected){
-      b.textContent="☁️ Menghubungkan ke Firebase…";
+    }else if(!sbConnected){
+      b.textContent="☁️ Menghubungkan ke Supabase…";
     }else{
-      b.textContent="☁️ Tersinkron via Firebase — perubahan terlihat di semua perangkat.";
+      b.textContent="☁️ Tersinkron via Supabase — perubahan terlihat di semua perangkat.";
     }
     if(f) f.innerHTML=localFallback
-      ? "<b>Catatan penting:</b> Proyek Firebase lama sedang di-suspend Google, jadi aplikasi berjalan <b>mode lokal darurat</b>: data tersimpan di perangkat ini saja (localStorage browser) dan <b>tidak terlihat di perangkat lain</b> sampai proyek Firebase baru aktif. Begitu aktif, admin bisa meng-upload data lokal lewat Pengaturan → \"Upload data lokal ke Firebase\".<br>KAS KEUANGAN • monzie.is-a.dev<br>Proyek open-source oleh <a href='https://github.com/dmonziee' target='_blank' rel='noopener'>@dmonziee</a> — kode sumber: <a href='https://github.com/dmonziee/monzie-keuangan' target='_blank' rel='noopener'>github.com/dmonziee/monzie-keuangan</a>."
-      : "<b>Catatan penting:</b> Data tersinkron via Firebase — terlihat di semua perangkat. Publik bisa memantau tanpa login; hanya admin yang sudah login yang bisa tambah/edit/hapus.<br>KAS KEUANGAN • monzie.is-a.dev • Data contoh ditandai dan bisa dihapus admin di Pengaturan.<br>Proyek open-source oleh <a href='https://github.com/dmonziee' target='_blank' rel='noopener'>@dmonziee</a> — kode sumber: <a href='https://github.com/dmonziee/monzie-keuangan' target='_blank' rel='noopener'>github.com/dmonziee/monzie-keuangan</a>.";
+      ? "<b>Catatan penting:</b> Supabase sedang tidak aktif, jadi aplikasi berjalan <b>mode lokal darurat</b>: data tersimpan di perangkat ini saja (localStorage browser) dan <b>tidak terlihat di perangkat lain</b> sampai Supabase aktif. Begitu aktif, admin bisa meng-upload data lokal lewat Pengaturan → \"Upload data lokal ke Supabase\".<br>KAS KEUANGAN • monzie.is-a.dev<br>Proyek open-source oleh <a href='https://github.com/dmonziee' target='_blank' rel='noopener'>@dmonziee</a> — kode sumber: <a href='https://github.com/dmonziee/monzie-keuangan' target='_blank' rel='noopener'>github.com/dmonziee/monzie-keuangan</a>."
+      : "<b>Catatan penting:</b> Data tersinkron via Supabase — terlihat di semua perangkat. Publik bisa memantau tanpa login; hanya admin yang sudah login yang bisa tambah/edit/hapus.<br>KAS KEUANGAN • monzie.is-a.dev • Data contoh ditandai dan bisa dihapus admin di Pengaturan.<br>Proyek open-source oleh <a href='https://github.com/dmonziee' target='_blank' rel='noopener'>@dmonziee</a> — kode sumber: <a href='https://github.com/dmonziee/monzie-keuangan' target='_blank' rel='noopener'>github.com/dmonziee/monzie-keuangan</a>.";
   }else{
-    b.textContent="📍 Mode lokal — sinkron belum aktif. Data hanya di perangkat ini. Isi konfigurasi Firebase untuk mengaktifkan sinkronisasi.";
-    if(f) f.innerHTML="<b>Catatan penting:</b> Data aplikasi ini tersimpan di perangkat ini saja (localStorage browser), belum ada sinkronisasi server karena konfigurasi Firebase belum diisi. Artinya, entri yang ditambahkan admin di satu perangkat <b>tidak otomatis terlihat</b> di perangkat lain.<br>KAS KEUANGAN • monzie.is-a.dev • Data contoh ditandai dan bisa dihapus admin di Pengaturan.<br>Proyek open-source oleh <a href='https://github.com/dmonziee' target='_blank' rel='noopener'>@dmonziee</a> — kode sumber: <a href='https://github.com/dmonziee/monzie-keuangan' target='_blank' rel='noopener'>github.com/dmonziee/monzie-keuangan</a>.";
+    b.textContent="📍 Mode lokal — sinkron belum aktif. Data hanya di perangkat ini. Isi konfigurasi Supabase untuk mengaktifkan sinkronisasi.";
+    if(f) f.innerHTML="<b>Catatan penting:</b> Data aplikasi ini tersimpan di perangkat ini saja (localStorage browser), belum ada sinkronisasi server karena konfigurasi Supabase belum diisi. Artinya, entri yang ditambahkan admin di satu perangkat <b>tidak otomatis terlihat</b> di perangkat lain.<br>KAS KEUANGAN • monzie.is-a.dev • Data contoh ditandai dan bisa dihapus admin di Pengaturan.<br>Proyek open-source oleh <a href='https://github.com/dmonziee' target='_blank' rel='noopener'>@dmonziee</a> — kode sumber: <a href='https://github.com/dmonziee/monzie-keuangan' target='_blank' rel='noopener'>github.com/dmonziee/monzie-keuangan</a>.";
   }
   const up=document.getElementById("uploadBtn");
-  if(up) up.disabled=!fbUsable();
+  if(up) up.disabled=!sbUsable();
 }
 
 /* ---------- Helpers (sama seperti v1) ---------- */
-function isAdmin(){ return MODE==="firebase" ? (!!fbUser || localFallback) : false; }
+function isAdmin(){ return MODE==="supabase" ? (!!sbUser || localFallback) : false; }
 function parseDate(str){const p=str.split("-");return new Date(+p[0],+p[1]-1,+p[2])}
 function fmtDate(d){const p=n=>String(n).padStart(2,"0");return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())}
 function mondayOf(d){const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());const dow=(x.getDay()+6)%7;x.setDate(x.getDate()-dow);return x}
@@ -571,7 +610,7 @@ function loadTx(){
 function saveTxAll(arr){try{localStorage.setItem(LS_KEY,JSON.stringify(arr))}catch(e){}}
 
 let txs=loadTx();
-preSyncLocal=txs.slice(); /* salinan sebelum listener Firestore (bila ada) menimpa txs */
+preSyncLocal=txs.slice(); /* salinan sebelum realtime Supabase (bila ada) menimpa txs */
 let weekStart=mondayOf(new Date());
 
 function weekTx(){
@@ -636,11 +675,11 @@ function render(){
 function updateRoleUI(){
   const admin=isAdmin();
   const badge=document.getElementById("roleBadge");
-  if(localFallback && !fbUser){ badge.textContent="🛡️ Mode Admin Lokal — data hanya di perangkat ini"; }
+  if(localFallback && !sbUser){ badge.textContent="🛡️ Mode Admin Lokal — data hanya di perangkat ini"; }
   else badge.textContent=admin?"🛡️ Mode Admin — bisa tambah/edit/hapus":"👁️ Mode Publik — hanya memantau";
   badge.className="badge"+(admin?" admin":"");
   document.getElementById("loginBtn").classList.toggle("hidden",admin||localFallback);
-  document.getElementById("logoutBtn").classList.toggle("hidden",!admin||(localFallback&&!fbUser));
+  document.getElementById("logoutBtn").classList.toggle("hidden",!admin||(localFallback&&!sbUser));
   document.getElementById("addBtn").classList.toggle("hidden",!admin);
   document.getElementById("settingsBtn").classList.toggle("hidden",!admin);
 }
@@ -648,12 +687,12 @@ function shiftWeek(n){weekStart.setDate(weekStart.getDate()+n*7);render()}
 function goThisWeek(){weekStart=mondayOf(new Date());render()}
 function jumpToWeek(v){if(!v)return;weekStart=mondayOf(parseDate(v));render()}
 
-/* ---------- Auth (Firebase Email/Password; v1 admin/admin123 DIHAPUS) ---------- */
+/* ---------- Auth (Supabase Email/Password; v1 admin/admin123 DIHAPUS) ---------- */
 function openLogin(){document.getElementById("loginErr").textContent="";document.getElementById("loginOverlay").classList.add("open");setTimeout(()=>document.getElementById("loginEmail").focus(),50)}
 function closeLogin(){document.getElementById("loginOverlay").classList.remove("open")}
-/* Pemicu manual mode lokal darurat — untuk kasus Firebase terkonfigurasi tapi
-   tak bisa dipakai (mis. proyek di-suspend) padahal listener Firestore
-   masih mengembalikan snapshot kosong, sehingga fallback otomatis tidak jalan. */
+/* Pemicu manual mode lokal darurat — untuk kasus Supabase terkonfigurasi tapi
+   tak bisa dipakai padahal baca awal masih mengembalikan data kosong,
+   sehingga fallback otomatis tidak jalan. */
 function useLocalFallback(){
   localFallback=true; closeLogin(); updateSyncBanner(); updateRoleUI(); render();
   showToast("Mode lokal aktif — tambah/edit/hapus bisa dipakai, data hanya di perangkat ini.");
@@ -662,29 +701,40 @@ async function doLogin(){
   const email=document.getElementById("loginEmail").value.trim();
   const pass=document.getElementById("loginPass").value;
   const errEl=document.getElementById("loginErr");
-  if(MODE!=="firebase"||!auth){
-    errEl.textContent="Mode lokal — sinkron belum aktif. Login admin hanya tersedia setelah konfigurasi Firebase diisi.";
+  if(MODE!=="supabase"||!sb){
+    errEl.textContent="Mode lokal — sinkron belum aktif. Login admin hanya tersedia setelah konfigurasi Supabase diisi.";
     return;
   }
-  if(localFallback){ closeLogin(); showToast("Firebase sedang tidak aktif — mode lokal sudah aktif, tidak perlu login."); render(); return; }
+  if(localFallback){ closeLogin(); showToast("Supabase sedang tidak aktif — mode lokal sudah aktif, tidak perlu login."); render(); return; }
   if(!email||!pass){errEl.textContent="Isi email dan password admin.";return}
   errEl.textContent="Memeriksa…";
   try{
-    await auth.signInWithEmailAndPassword(email,pass);
+    const res=await sb.auth.signInWithPassword({email:email,password:pass});
+    if(res.error) throw res.error;
     closeLogin(); render();
   }catch(e){
-    const m=(((e&&e.message)||"")+((e&&e.code)||""));
-    if(m.indexOf("suspended")>=0){
-      localFallback=true; closeLogin(); updateSyncBanner(); updateRoleUI(); render();
-      showToast("Firebase sedang di-suspend Google — mode lokal aktif, bisa langsung catat transaksi.");
+    /* Login pertama admin: akun belum ada di Supabase Auth. Daftarkan
+       otomatis hanya untuk ADMIN_EMAIL, lalu minta konfirmasi email.
+       Kalau akun sudah ada, signUp gagal "already registered" dan
+       pesan yang tampil tetap "email atau password salah". */
+    const msg=(e&&e.message)||"";
+    if(msg.indexOf("Invalid login credentials")>=0 && email.toLowerCase()===ADMIN_EMAIL){
+      errEl.textContent="Membuat akun admin…";
+      try{
+        const su=await sb.auth.signUp({email:email,password:pass});
+        if(su.error) throw su.error;
+        errEl.textContent="Akun admin dibuat. Cek email kingmusang578 dan klik link konfirmasi, lalu login lagi.";
+      }catch(se){
+        errEl.textContent="Email atau password salah.";
+      }
       return;
     }
-    errEl.textContent=friendlyFbError(e);
+    errEl.textContent=friendlySbError(e);
   }
 }
 function logout(){
-  if(auth) auth.signOut().catch(function(){});
-  fbUser=null;
+  if(sb) sb.auth.signOut().catch(function(){});
+  sbUser=null;
   render();
 }
 
@@ -727,15 +777,16 @@ async function saveTx(){
   const errEl=document.getElementById("txErr");
   if(!date||!amount||amount<=0){errEl.textContent="Isi tanggal dan jumlah (lebih dari 0).";return}
   if(!isAdmin()){errEl.textContent="Login admin dulu.";return}
-  if(fbUsable()){
-    if(!navigator.onLine){errEl.textContent="Tidak ada koneksi internet — sambungkan dulu untuk menyimpan ke Firebase.";return}
+  if(sbUsable()){
+    if(!navigator.onLine){errEl.textContent="Tidak ada koneksi internet — sambungkan dulu untuk menyimpan ke Supabase.";return}
     const txId=id||uid();
     const t={id:txId,date,type,category,amount,note,demo:false,createdAt:Date.now()};
     try{
-      await db.collection("transactions").doc(txId).set(toFirestore(t),{merge:true});
+      const res=await sb.from("transactions").upsert(toRow(t),{onConflict:"id"});
+      if(res.error) throw res.error;
       const i=txs.findIndex(x=>x.id===txId); if(i>=0) txs[i]=t; else txs.push(t);
       saveTxAll(txs); closeTxForm(); render();
-    }catch(e){errEl.textContent="Gagal menyimpan: "+friendlyFbError(e);}
+    }catch(e){errEl.textContent="Gagal menyimpan: "+friendlySbError(e);}
     return;
   }
   /* Mode lokal — perilaku v1 */
@@ -752,13 +803,14 @@ async function deleteTx(id){
   if(!isAdmin()){showToast("Login admin dulu.",true);return}
   const ok=await askConfirm("Hapus transaksi?","Hapus transaksi "+t.category+" "+fmtRp(t.amount)+" ("+(t.note||"tanpa catatan")+")?","Ya, Hapus");
   if(!ok)return;
-  if(fbUsable()){
-    if(!navigator.onLine){showToast("Tidak ada koneksi internet — hapus butuh koneksi ke Firebase.",true);return}
+  if(sbUsable()){
+    if(!navigator.onLine){showToast("Tidak ada koneksi internet — hapus butuh koneksi ke Supabase.",true);return}
     try{
-      await db.collection("transactions").doc(id).delete();
+      const res=await sb.from("transactions").delete().eq("id",id);
+      if(res.error) throw res.error;
       txs=txs.filter(x=>x.id!==id); saveTxAll(txs); render();
       showToast("Transaksi dihapus.");
-    }catch(e){showToast("Gagal menghapus: "+friendlyFbError(e),true);}
+    }catch(e){showToast("Gagal menghapus: "+friendlySbError(e),true);}
     return;
   }
   txs=txs.filter(x=>x.id!==id);saveTxAll(txs);render();
@@ -772,18 +824,19 @@ async function changePassword(){
   const p=document.getElementById("newPass").value;
   const msg=document.getElementById("settingsErr");
   if(!p||p.length<6){msg.textContent="Password baru minimal 6 karakter.";return}
-  if(MODE!=="firebase"||!fbUser){msg.textContent="Mode lokal — ganti password hanya tersedia setelah login Firebase.";return}
+  if(MODE!=="supabase"||!sbUser){msg.textContent="Mode lokal — ganti password hanya tersedia setelah login Supabase.";return}
   try{
-    await fbUser.updatePassword(p);
+    const res=await sb.auth.updateUser({password:p});
+    if(res.error) throw res.error;
     document.getElementById("newPass").value="";
     msg.textContent="✅ Password berhasil diganti.";
   }catch(e){
-    msg.textContent=friendlyFbError(e);
+    msg.textContent=friendlySbError(e);
   }
 }
-async function uploadLocalToFirebase(){
+async function uploadLocalToSupabase(){
   const msg=document.getElementById("settingsErr");
-  if(!fbUsable()){msg.textContent="Firebase belum aktif (proyek lama di-suspend) — upload tersedia setelah proyek Firebase baru aktif.";return}
+  if(!sbUsable()){msg.textContent="Supabase belum aktif — upload tersedia setelah Supabase aktif.";return}
   if(!isAdmin()){msg.textContent="Login admin dulu.";return}
   if(!navigator.onLine){msg.textContent="Tidak ada koneksi internet.";return}
   const src=(preSyncLocal&&preSyncLocal.length?preSyncLocal:txs);
@@ -791,10 +844,10 @@ async function uploadLocalToFirebase(){
   msg.textContent="Meng-upload "+src.length+" transaksi…";
   let ok=0, fail=0;
   for(const t of src){
-    try{ await db.collection("transactions").doc(t.id).set(toFirestore(t),{merge:true}); ok++; }
+    try{ const res=await sb.from("transactions").upsert(toRow(t),{onConflict:"id"}); if(res.error) throw res.error; ok++; }
     catch(e){ fail++; }
   }
-  msg.textContent="✅ Upload selesai: "+ok+" berhasil"+(fail?", "+fail+" gagal":"")+". Data lokal kini tersinkron (duplikat dicegah lewat ID dokumen).";
+  msg.textContent="✅ Upload selesai: "+ok+" berhasil"+(fail?", "+fail+" gagal":"")+". Data lokal kini tersinkron (duplikat dicegah lewat ID baris).";
 }
 function download(name,content,type){
   const a=document.createElement("a");
@@ -815,11 +868,11 @@ async function importJSON(ev){
       const arr=JSON.parse(r.result);
       if(!Array.isArray(arr)||!arr.every(t=>t.date&&t.type&&t.category&&typeof t.amount==="number"))throw new Error("format");
       const norm=arr.map(t=>({id:t.id||uid(),date:t.date,type:(t.type==="pemasukan"?"in":t.type==="pengeluaran"?"out":t.type),category:t.category,amount:t.amount,note:t.note||"",demo:!!t.demo,createdAt:t.createdAt||Date.now()}));
-      if(fbUsable()){
+      if(sbUsable()){
         if(!isAdmin()){showToast("Login admin dulu.",true);return}
         if(!navigator.onLine){showToast("Tidak ada koneksi internet.",true);return}
-        for(const t of norm){ await db.collection("transactions").doc(t.id).set(toFirestore(t),{merge:true}); }
-        closeSettings(); showToast("Import ke Firebase berhasil: "+norm.length+" transaksi.");
+        for(const t of norm){ const res=await sb.from("transactions").upsert(toRow(t),{onConflict:"id"}); if(res.error) throw res.error; }
+        closeSettings(); showToast("Import ke Supabase berhasil: "+norm.length+" transaksi.");
       }else{
         txs=norm; saveTxAll(txs); closeSettings(); render(); showToast("Import berhasil: "+txs.length+" transaksi.");
       }
@@ -830,15 +883,15 @@ async function importJSON(ev){
 async function clearDemo(){
   const ok=await askConfirm("Hapus data contoh?","Hapus semua data contoh? Transaksi asli (bukan contoh) tetap ada.","Ya, Hapus");
   if(!ok)return;
-  if(fbUsable()){
+  if(sbUsable()){
     if(!isAdmin()){showToast("Login admin dulu.",true);return}
     if(!navigator.onLine){showToast("Tidak ada koneksi internet.",true);return}
     const demos=txs.filter(t=>t.demo);
     try{
-      for(const t of demos){ await db.collection("transactions").doc(t.id).delete(); }
+      for(const t of demos){ const res=await sb.from("transactions").delete().eq("id",t.id); if(res.error) throw res.error; }
       txs=txs.filter(t=>!t.demo); saveTxAll(txs); render();
       showToast("Data contoh dihapus ("+demos.length+" transaksi).");
-    }catch(e){showToast("Gagal menghapus data contoh: "+friendlyFbError(e),true);}
+    }catch(e){showToast("Gagal menghapus data contoh: "+friendlySbError(e),true);}
     return;
   }
   const n=txs.filter(t=>t.demo).length;
@@ -848,19 +901,17 @@ async function clearDemo(){
 async function clearAll(){
   const ok=await askConfirm("HAPUS SEMUA data?","HAPUS SEMUA data transaksi? Tindakan ini tidak bisa dibatalkan. Export dulu kalau perlu.","Ya, Hapus Semua");
   if(!ok)return;
-  if(fbUsable()){
+  if(sbUsable()){
     if(!isAdmin()){showToast("Login admin dulu.",true);return}
     if(!navigator.onLine){showToast("Tidak ada koneksi internet.",true);return}
     try{
-      let batch=db.batch(), n=0;
       for(const t of txs){
-        batch.delete(db.collection("transactions").doc(t.id));
-        if(++n>=400){ await batch.commit(); batch=db.batch(); n=0; }
+        const res=await sb.from("transactions").delete().eq("id",t.id);
+        if(res.error) throw res.error;
       }
-      if(n) await batch.commit();
       txs=[]; saveTxAll(txs); render();
       showToast("Semua data transaksi dihapus.");
-    }catch(e){showToast("Gagal menghapus: "+friendlyFbError(e),true);}
+    }catch(e){showToast("Gagal menghapus: "+friendlySbError(e),true);}
     return;
   }
   txs=[];saveTxAll(txs);render();
@@ -875,7 +926,7 @@ function setTodayPill(){
 /* ---------- Init ---------- */
 syncCatFilter();
 setTodayPill();
-initFirebase();
+initSupabase();
 updateSyncBanner();
 render();
 window.addEventListener("online",function(){updateSyncBanner();render();});

@@ -154,6 +154,11 @@ footer{color:var(--muted);font-size:12px;line-height:1.6;margin-top:28px;border-
   .btn.pill{padding:8px 12px;font-size:13px}
   .saldo-card .val{font-size:38px}
 }
+  .type-tabs{display:flex;gap:4px;background:var(--cream2);border:1px solid var(--line2);border-radius:16px;padding:4px;margin:4px 0 16px}
+  .type-tab{flex:1;border:0;background:transparent;padding:12px;border-radius:12px;font-size:15px;font-weight:600;color:var(--muted);cursor:pointer;font-family:inherit}
+  .type-tab.active{background:#fff;box-shadow:0 1px 4px rgba(46,27,18,.14)}
+  .type-tab.active.in{color:var(--green)}
+  .type-tab.active.out{color:var(--red)}
 </style>
 </head>
 <body>
@@ -223,7 +228,6 @@ footer{color:var(--muted);font-size:12px;line-height:1.6;margin-top:28px;border-
 
   <div class="filters">
     <select id="fType" onchange="render()"><option value="">Semua tipe</option><option value="in">Pemasukan</option><option value="out">Pengeluaran</option></select>
-    <select id="fCat" onchange="render()"><option value="">Semua kategori</option></select>
     <input type="search" id="fSearch" placeholder="🔍 Cari catatan…" oninput="render()">
   </div>
 
@@ -269,25 +273,23 @@ footer{color:var(--muted);font-size:12px;line-height:1.6;margin-top:28px;border-
 <!-- Transaction form modal -->
 <div class="overlay" id="txOverlay">
   <div class="modal">
-    <h2 id="txFormTitle">Tambah Transaksi</h2>
+    <h2 id="txFormTitle">Catat Transaksi</h2>
     <input type="hidden" id="txId">
+    <input type="hidden" id="txType" value="out">
+    <div class="type-tabs">
+      <button type="button" class="type-tab" id="tabIn" onclick="setTxType('in')">Pemasukan</button>
+      <button type="button" class="type-tab active out" id="tabOut" onclick="setTxType('out')">Pengeluaran</button>
+    </div>
+    <label>Keterangan</label>
+    <input id="txNote" placeholder="Contoh: Iuran warga" maxlength="120">
+    <label>Nominal (Rp)</label>
+    <input type="number" id="txAmount" min="1" step="1" placeholder="Contoh: 50000" inputmode="numeric">
     <label>Tanggal</label>
     <input type="date" id="txDate" required>
-    <label>Tipe</label>
-    <select id="txType" onchange="syncCategories()">
-      <option value="in">💰 Pemasukan</option>
-      <option value="out">💸 Pengeluaran</option>
-    </select>
-    <label>Kategori</label>
-    <select id="txCat"></select>
-    <label>Jumlah (Rp)</label>
-    <input type="number" id="txAmount" min="1" step="1" placeholder="contoh: 50000" inputmode="numeric">
-    <label>Catatan</label>
-    <input id="txNote" placeholder="contoh: Gaji November" maxlength="120">
     <div class="err" id="txErr"></div>
     <div class="actions">
       <button class="btn" onclick="closeTxForm()">Batal</button>
-      <button class="btn primary" onclick="saveTx()">Simpan</button>
+      <button class="btn primary" onclick="saveTx()">Simpan transaksi</button>
     </div>
   </div>
 </div>
@@ -361,7 +363,6 @@ const FIREBASE_CONFIG = {
 /* Nama project Firebase yang diharapkan (untuk pengecekan manual): kas-keuangan-1d396 */
 
 const LS_KEY="monzie-keuangan-v1";
-const CATS={in:["Gaji","Jualan","Hadiah","Lainnya"],out:["Makan","Transport","Belanja","Tagihan","Hiburan","Lainnya"]};
 const DAY_NAMES=["Senin","Selasa","Rabu","Kamis","Jumat","Sabtu","Minggu"];
 const MONTHS=["Jan","Feb","Mar","Apr","Mei","Jun","Jul","Agu","Sep","Okt","Nov","Des"];
 
@@ -582,14 +583,8 @@ function weekTx(){
 }
 function filtered(){
   const type=document.getElementById("fType").value;
-  const cat=document.getElementById("fCat").value;
   const q=document.getElementById("fSearch").value.trim().toLowerCase();
-  return weekTx().filter(t=>(!type||t.type===type)&&(!cat||t.category===cat)&&(!q||(t.note||"").toLowerCase().includes(q)||t.category.toLowerCase().includes(q)));
-}
-function syncCatFilter(){
-  const sel=document.getElementById("fCat");const cur=sel.value;
-  sel.innerHTML='<option value="">Semua kategori</option>'+[...CATS.in,...CATS.out].map(c=>`<option>${c}</option>`).join("");
-  sel.value=cur;
+  return weekTx().filter(t=>(!type||t.type===type)&&(!q||(t.note||"").toLowerCase().includes(q)));
 }
 function render(){
   const end=new Date(weekStart);end.setDate(end.getDate()+6);
@@ -626,7 +621,7 @@ function render(){
     let out="",lastDate="";
     for(const t of list){
       if(t.date!==lastDate){if(lastDate)out+="</div>";const d=parseDate(t.date);out+=`<div class="txgroup"><h3>${DAY_NAMES[(d.getDay()+6)%7]}, ${fmtShort(d)}</h3>`;lastDate=t.date;}
-      out+=`<div class="tx"><div><div class="cat">${t.type==="in"?"💰":"💸"} ${t.category}</div><div class="note">${escapeHtml(t.note||"")}</div></div><div><div class="amt ${t.type==="in"?"in":"out"}">${t.type==="in"?"+":"−"} ${fmtRp(t.amount)}</div>${isAdmin()?`<div class="acts"><button class="btn small" onclick="openTxForm('${t.id}')">Edit</button><button class="btn small danger" onclick="deleteTx('${t.id}')">Hapus</button></div>`:""}</div></div>`;
+      out+=`<div class="tx"><div><div class="cat">${t.type==="in"?"💰":"💸"} ${escapeHtml(t.note||(t.type==="in"?"Pemasukan":"Pengeluaran"))}</div></div><div><div class="amt ${t.type==="in"?"in":"out"}">${t.type==="in"?"+":"−"} ${fmtRp(t.amount)}</div>${isAdmin()?`<div class="acts"><button class="btn small" onclick="openTxForm('${t.id}')">Edit</button><button class="btn small danger" onclick="deleteTx('${t.id}')">Hapus</button></div>`:""}</div></div>`;
     }
     out+="</div>";box.innerHTML=out;
   }
@@ -690,28 +685,27 @@ function logout(){
 }
 
 /* ---------- Transaksi ---------- */
-function syncCategories(){
-  const type=document.getElementById("txType").value;
-  document.getElementById("txCat").innerHTML=CATS[type].map(c=>`<option>${c}</option>`).join("");
+function setTxType(type){
+  document.getElementById("txType").value=type;
+  document.getElementById("tabIn").className="type-tab"+(type==="in"?" active in":"");
+  document.getElementById("tabOut").className="type-tab"+(type==="out"?" active out":"");
 }
 function openTxForm(id){
   if(!isAdmin()){showToast("Login admin dulu.",true);return}
   document.getElementById("txErr").textContent="";
-  syncCategories();
   if(id){
     const t=txs.find(x=>x.id===id);if(!t)return;
     document.getElementById("txFormTitle").textContent="Edit Transaksi";
     document.getElementById("txId").value=t.id;
     document.getElementById("txDate").value=t.date;
-    document.getElementById("txType").value=t.type;syncCategories();
-    document.getElementById("txCat").value=t.category;
+    setTxType(t.type);
     document.getElementById("txAmount").value=t.amount;
     document.getElementById("txNote").value=t.note||"";
   }else{
-    document.getElementById("txFormTitle").textContent="Tambah Transaksi";
+    document.getElementById("txFormTitle").textContent="Catat Transaksi";
     document.getElementById("txId").value="";
     document.getElementById("txDate").value=fmtDate(new Date());
-    document.getElementById("txType").value="out";syncCategories();
+    setTxType("out");
     document.getElementById("txAmount").value="";
     document.getElementById("txNote").value="";
   }
@@ -722,7 +716,7 @@ async function saveTx(){
   const id=document.getElementById("txId").value;
   const date=document.getElementById("txDate").value;
   const type=document.getElementById("txType").value;
-  const category=document.getElementById("txCat").value;
+  const category="Lainnya";
   const amount=parseInt(document.getElementById("txAmount").value,10);
   const note=document.getElementById("txNote").value.trim();
   const errEl=document.getElementById("txErr");
@@ -751,7 +745,7 @@ async function deleteTx(id){
   const t=txs.find(x=>x.id===id);
   if(!t)return;
   if(!isAdmin()){showToast("Login admin dulu.",true);return}
-  const ok=await askConfirm("Hapus transaksi?","Hapus transaksi "+t.category+" "+fmtRp(t.amount)+" ("+(t.note||"tanpa catatan")+")?","Ya, Hapus");
+  const ok=await askConfirm("Hapus transaksi?","Hapus transaksi "+(t.type==="in"?"Pemasukan":"Pengeluaran")+" "+fmtRp(t.amount)+" ("+(t.note||"tanpa catatan")+")?","Ya, Hapus");
   if(!ok)return;
   if(fbUsable()){
     if(!navigator.onLine){showToast("Tidak ada koneksi internet — hapus butuh koneksi ke Firebase.",true);return}
@@ -874,7 +868,6 @@ function setTodayPill(){
 }
 
 /* ---------- Init ---------- */
-syncCatFilter();
 setTodayPill();
 initFirebase();
 updateSyncBanner();
